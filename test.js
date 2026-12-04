@@ -4,6 +4,8 @@ const {
   HEADER_LEN,
   MODE_TUNNEL,
   MODE_PROBE,
+  MODE_TUNNEL_TCP,
+  MODE_TUNNEL_UDP,
   encodeHeader,
   decodeHeader,
   encodeProbeResponse,
@@ -15,6 +17,8 @@ test('constants', function (t) {
   t.is(HEADER_LEN, 33)
   t.is(MODE_TUNNEL, 0)
   t.is(MODE_PROBE, 1)
+  t.is(MODE_TUNNEL_TCP, 2)
+  t.is(MODE_TUNNEL_UDP, 3)
 })
 
 test('encodeHeader - tunnel mode', function (t) {
@@ -186,4 +190,44 @@ test('encodeHeader - max valid mode byte', function (t) {
   const cap = Buffer.alloc(32)
   const header = encodeHeader(cap, 255)
   t.is(header[32], 255)
+})
+
+test('encodeHeader - explicit tcp and udp tunnel modes', function (t) {
+  const cap = Buffer.alloc(32, 0x11)
+
+  t.is(encodeHeader(cap, MODE_TUNNEL_TCP)[32], 2)
+  t.is(encodeHeader(cap, MODE_TUNNEL_UDP)[32], 3)
+})
+
+test('encodeProbeResponse - tcp and udp together', function (t) {
+  const encoded = encodeProbeResponse({ port: 8080, host: 'localhost', udp: true, tcp: true })
+
+  t.is(encoded[2], 2)
+})
+
+test('encodeProbeResponse - tcp alone keeps the tcp byte', function (t) {
+  t.is(encodeProbeResponse({ port: 80, tcp: true })[2], 0)
+  t.is(encodeProbeResponse({ port: 80, udp: false, tcp: true })[2], 0)
+  t.is(encodeProbeResponse({ port: 80, udp: true })[2], 1)
+  t.is(encodeProbeResponse({ port: 80 })[2], 0)
+})
+
+test('decodeProbeResponse - tcp and udp round trip', function (t) {
+  const encoded = encodeProbeResponse({ port: 8080, host: '127.0.0.1', udp: true, tcp: true })
+  const decoded = decodeProbeResponse(encoded)
+
+  t.is(decoded.port, 8080)
+  t.is(decoded.host, '127.0.0.1')
+  t.is(decoded.udp, true)
+  t.is(decoded.tcp, true)
+})
+
+test('decodeProbeResponse - tcp flag for tcp-only and udp-only responses', function (t) {
+  const tcpOnly = decodeProbeResponse(encodeProbeResponse({ port: 80, host: 'a' }))
+  const udpOnly = decodeProbeResponse(encodeProbeResponse({ port: 53, host: 'b', udp: true }))
+
+  t.is(tcpOnly.tcp, true)
+  t.is(tcpOnly.udp, false)
+  t.is(udpOnly.tcp, false)
+  t.is(udpOnly.udp, true)
 })
